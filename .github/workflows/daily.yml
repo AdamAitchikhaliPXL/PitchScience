@@ -1,0 +1,35 @@
+name: Daily match analysis
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/daily.yml', 'src/daily_report.py']
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: daily-analysis
+
+jobs:
+  report:
+    if: github.repository == 'AdamAitchikhaliPXL/PitchScience' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refresh match reports
+        run: |
+          git config user.name "Adam Ait Chikhali"
+          git config user.email "185382750+AdamAitchikhaliPXL@users.noreply.github.com"
+          python3 src/daily_report.py
+          for topic in goals shots corners; do
+            file="reports/$topic.md"
+            if test -f "$file"; then
+              git add -- "$file"
+              if ! git diff --cached --quiet; then
+                git commit -m "Update $topic analysis (automated)"
+              fi
+            fi
+          done
+          git push origin HEAD:main
