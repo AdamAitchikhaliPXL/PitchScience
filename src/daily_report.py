@@ -28,6 +28,17 @@ def summarize(rows):
     return totals
 
 
+def standings(teams):
+    """Sort by points, goal difference and goals scored, then display ties by name."""
+    table = []
+    for team, games in teams.items():
+        points = sum(game[0] for game in games)
+        scored = sum(game[1] for game in games)
+        conceded = sum(game[2] for game in games)
+        table.append((team, len(games), points, scored - conceded, scored, conceded))
+    return sorted(table, key=lambda row: (-row[2], -row[3], -row[4], row[0]))
+
+
 def build_reports(rows):
     teams = summarize(rows)
     reports = {}
@@ -61,8 +72,13 @@ def build_reports(rows):
 
 if __name__ == "__main__":
     with open("data/processed/matches_cleaned.csv", encoding="utf-8") as source:
-        reports = build_reports(csv.DictReader(source))
+        rows = list(csv.DictReader(source))
+    reports = build_reports(rows)
     folder = Path("reports")
     folder.mkdir(exist_ok=True)
     for topic, content in reports.items():
         (folder / f"{topic}.md").write_text(content, encoding="utf-8")
+    with (folder / "standings.csv").open("w", newline="", encoding="utf-8") as output:
+        writer = csv.writer(output, lineterminator="\n")
+        writer.writerow(["team", "played", "points", "goal_difference", "goals_for", "goals_against"])
+        writer.writerows(standings(summarize(rows)))

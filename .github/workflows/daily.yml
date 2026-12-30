@@ -28,7 +28,7 @@ jobs:
         run: |
           python3 -m unittest -v test_daily_report
           python3 src/daily_report.py
-          git add -- reports/goals.md reports/shots.md reports/corners.md reports/form.md
+          git add -- reports/goals.md reports/shots.md reports/corners.md reports/form.md reports/standings.csv
           git diff --cached --check
           if git diff --cached --quiet; then
             echo "Season reports are up to date."

@@ -1,6 +1,6 @@
 import unittest
 
-from src.daily_report import build_reports, summarize
+from src.daily_report import build_reports, standings, summarize
 
 
 def match(day=1, home=1, away=0):
@@ -29,3 +29,13 @@ class ReportTests(unittest.TestCase):
                      [dict(match(), away_team="A")]):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 summarize(rows)
+
+    def test_standings_include_away_points_and_break_ties(self):
+        games = [match(1, 0, 1), match(2, 1, 3), match(3, 1, 2), match(4, 0, 0)]
+        self.assertEqual(standings(summarize(games)), [
+            ("B2", 1, 3, 2, 3, 1),
+            ("B3", 1, 3, 1, 2, 1),
+            ("B1", 1, 3, 1, 1, 0),
+            ("B4", 1, 1, 0, 0, 0),
+            ("A", 4, 1, -4, 2, 6),
+        ])
