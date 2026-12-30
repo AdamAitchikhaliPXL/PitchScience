@@ -1,33 +1,68 @@
-"""Rotate through historical Premier League fixtures once per Brussels day."""
+"""Build reproducible season reports from the cleaned Premier League fixtures."""
 import csv
-from datetime import datetime
+from collections import defaultdict
+from datetime import date
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 
-def generate(day):
-    with open("data/processed/matches_cleaned.csv", encoding="utf-8") as source:
-        games = list(csv.DictReader(source))
-    game = games[day.toordinal() % len(games)]
-    folder = Path("reports")
-    folder.mkdir(exist_ok=True)
-    # Stable on retries, with one to three topics per day.
-    count = 1 + (day.toordinal() * 7 % 11) % 3
-    for topic in ("goals", "shots", "corners")[:count]:
-        home, away = (int(game[f"{side}_{topic}"]) for side in ("home", "away"))
-        average = sum(int(row[f"{side}_{topic}"]) for row in games
-                      for side in ("home", "away")) / len(games)
-        report = (
-            f"# Premier League 2024/25 | {topic.title()}\n\n"
-            f"Automated analysis for {day} | Match played on {game['date']}\n\n"
-            f"| Team | {topic.title()} |\n| --- | ---: |\n"
-            f"| {game['home_team']} (home) | {home} |\n"
-            f"| {game['away_team']} (away) | {away} |\n\n"
-            f"Match total: **{home + away}**. Season average: {average:.2f} "
-            f"per match ({home + away - average:+.2f} difference).\n"
-        )
-        (folder / f"{topic}.md").write_text(report, encoding="utf-8")
+def summarize(rows):
+    fixtures = set()
+    totals = defaultdict(list)
+    for row in sorted(rows, key=lambda match: date.fromisoformat(match["date"])):
+        home, away = row["home_team"].strip(), row["away_team"].strip()
+        if not home or not away or home == away or (home, away) in fixtures:
+            raise ValueError(f"Invalid or duplicate fixture: {home} vs {away}")
+        fixtures.add((home, away))
+        for team, side, other in [(home, "home", "away"), (away, "away", "home")]:
+            goals, shots, target, corners = (
+                int(row[f"{side}_{key}"])
+                for key in ("goals", "shots", "shots_on_target", "corners")
+            )
+            if min(goals, shots, target, corners) < 0 or target > shots:
+                raise ValueError(f"Invalid statistics for {team} on {row['date']}")
+            conceded = int(row[f"{other}_goals"])
+            points = 3 if goals > conceded else int(goals == conceded)
+            totals[team].append((points, goals, conceded, shots, target, corners))
+    if not totals:
+        raise ValueError("No matches found")
+    return totals
+
+
+def build_reports(rows):
+    teams = summarize(rows)
+    reports = {}
+    for topic, index in [("goals", 1), ("shots", 3), ("corners", 5)]:
+        lines = [f"# Premier League 2024/25 | {topic.title()}", "",
+                 f"| Team | Played | Total {topic} | Per game | Last 5 per game |",
+                 "| --- | ---: | ---: | ---: | ---: |"]
+        for team, games in sorted(teams.items()):
+            total = sum(game[index] for game in games)
+            recent = games[-5:]
+            rate = sum(game[index] for game in recent) / len(recent)
+            lines.append(f"| {team} | {len(games)} | {total} | {total / len(games):.2f} | {rate:.2f} |")
+        reports[topic] = "\n".join(lines) + "\n"
+
+    lines = ["# Premier League 2024/25 | Team form", "",
+             "Form runs from oldest to newest across the last five games available.",
+             "Accuracy is shots on target divided by all shots across the season.", "",
+             "| Team | Form | Form points | Season clean sheets | Accuracy |",
+             "| --- | --- | ---: | ---: | ---: |"]
+    for team, games in sorted(teams.items()):
+        points = [game[0] for game in games[-5:]]
+        form = "".join({3: "W", 1: "D", 0: "L"}[value] for value in points)
+        clean = sum(game[2] == 0 for game in games)
+        shots = sum(game[3] for game in games)
+        target = sum(game[4] for game in games)
+        accuracy = f"{target / shots:.1%}" if shots else "N/A"
+        lines.append(f"| {team} | {form} | {sum(points)} | {clean} | {accuracy} |")
+    reports["form"] = "\n".join(lines) + "\n"
+    return reports
 
 
 if __name__ == "__main__":
-    generate(datetime.now(ZoneInfo("Europe/Brussels")).date())
+    with open("data/processed/matches_cleaned.csv", encoding="utf-8") as source:
+        reports = build_reports(csv.DictReader(source))
+    folder = Path("reports")
+    folder.mkdir(exist_ok=True)
+    for topic, content in reports.items():
+        (folder / f"{topic}.md").write_text(content, encoding="utf-8")

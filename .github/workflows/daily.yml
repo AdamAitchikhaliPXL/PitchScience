@@ -2,9 +2,13 @@ name: Daily match analysis
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/daily.yml', 'src/daily_report.py']
+    paths:
+      - .github/workflows/daily.yml
+      - src/daily_report.py
+      - test_daily_report.py
+      - data/processed/matches_cleaned.csv
   schedule:
-    - cron: '17 8 * * *'
+    - cron: '17 6,12,18 * * *'
   workflow_dispatch:
 
 permissions:
@@ -18,18 +22,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Refresh match reports
+        with:
+          ref: main
+      - name: Test and rebuild season reports
         run: |
+          python3 -m unittest -v test_daily_report
+          python3 src/daily_report.py
+          git add -- reports/goals.md reports/shots.md reports/corners.md reports/form.md
+          git diff --cached --check
+          if git diff --cached --quiet; then
+            echo "Season reports are up to date."
+            exit 0
+          fi
           git config user.name "Adam Ait Chikhali"
           git config user.email "185382750+AdamAitchikhaliPXL@users.noreply.github.com"
-          python3 src/daily_report.py
-          for topic in goals shots corners; do
-            file="reports/$topic.md"
-            if test -f "$file"; then
-              git add -- "$file"
-              if ! git diff --cached --quiet; then
-                git commit -m "Update $topic analysis (automated)"
-              fi
-            fi
-          done
+          git commit -m "Refresh team form and season statistics"
           git push origin HEAD:main
