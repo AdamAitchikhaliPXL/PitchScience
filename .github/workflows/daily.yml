@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency: daily-analysis
 
@@ -24,17 +24,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Test and rebuild season reports
-        run: |
-          python3 -m unittest -v test_daily_report
-          python3 src/daily_report.py
-          git add -- reports/goals.md reports/shots.md reports/corners.md reports/form.md reports/standings.csv
-          git diff --cached --check
-          if git diff --cached --quiet; then
-            echo "Season reports are up to date."
-            exit 0
-          fi
-          git config user.name "Adam Ait Chikhali"
-          git config user.email "185382750+AdamAitchikhaliPXL@users.noreply.github.com"
-          git commit -m "Refresh team form and season statistics"
-          git push origin HEAD:main
+          persist-credentials: false
+      - name: Run existing report tests
+        run: python3 -m unittest -v test_daily_report
